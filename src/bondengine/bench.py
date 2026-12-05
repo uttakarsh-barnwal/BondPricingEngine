@@ -111,12 +111,12 @@ def run_benchmark() -> None:
     n_bonds = 1_000_000
     n_scalar = 10_000
     chunk_size = 100_000
+    seed = 20261205
 
     t_gen0 = time.perf_counter()
-    matrix, ytm = _generate_random_batch(n_bonds)
+    matrix, ytm = _generate_random_batch(n_bonds, seed=seed)
     gen_sec = time.perf_counter() - t_gen0
 
-    # Warmup small slice
     warm = BatchCashFlowMatrix(
         cashflows=matrix.cashflows[:1000],
         mask=matrix.mask[:1000],
@@ -149,15 +149,18 @@ def run_benchmark() -> None:
     solve_sec = time.perf_counter() - t_solve0
     assert np.max(np.abs(solved - ytm)) < 1e-8
 
+    e2e_price_sec = gen_sec + batch_sec
     total_sec = gen_sec + batch_sec + solve_sec
     gen_throughput = n_bonds / gen_sec
     batch_throughput = n_bonds / batch_sec
+    e2e_price_throughput = n_bonds / e2e_price_sec
     solve_throughput = n_bonds / solve_sec
     total_throughput = n_bonds / total_sec
 
-    p50_ms, p95_ms, p99_ms, scalar_sec = _benchmark_scalar_latencies(n_calls=n_scalar)
+    p50_ms, p95_ms, p99_ms, scalar_sec = _benchmark_scalar_latencies(n_calls=n_scalar, seed=seed)
     scalar_throughput = n_scalar / scalar_sec
-    speedup = batch_throughput / scalar_throughput
+    kernel_speedup = batch_throughput / scalar_throughput
+    e2e_speedup = e2e_price_throughput / scalar_throughput
 
     print("### Environment")
     print(f"- **CPU**: {_cpu_model()}")
@@ -165,16 +168,29 @@ def run_benchmark() -> None:
     print(f"- **Python**: {platform.python_version()}")
     print(f"- **NumPy**: {np.__version__}")
     print()
+    print("### Generator & Scalar Loop Parameters")
+    print(
+        f"- **Batch Generator**: `seed={seed}`, `N={n_bonds:,}`, `maturity=1-5y` (`max_periods={matrix.max_periods}`), "
+        "`frequencies={1, 2, 4, 12}` uniform, `coupon=1%-10%` uniform, `ytm=-1% to 12%` uniform, `w in [0.05, 1.0)`"
+    )
+    print(
+        "- **Scalar Loop**: `10,000` single-bond calls to `clean_price_from_yield` (`Decimal` scalar path: "
+        "full schedule generation + day-count + periodic discounting; no YTM solve); "
+        "`conventions={30/360 US, 30E/360, ACT/360, ACT/365F}`, `frequencies={1, 2, 4}`, `maturity=2-6y`, `coupon=1%-9%`, `ytm=1%-10%`"
+    )
+    print()
     print("### Benchmark Results (1,000,000 Bonds)")
     print("| Stage / Metric | Time / Latency | Throughput / Value |")
     print("| --- | --- | --- |")
     print(f"| Schedule / Matrix Build | {gen_sec:.3f} s | {gen_throughput:,.0f} bonds/sec |")
     print(f"| Pricing Kernel (Vectorized) | {batch_sec:.3f} s | {batch_throughput:,.0f} bonds/sec |")
+    print(f"| End-to-End Price (Build + Kernel) | {e2e_price_sec:.3f} s | {e2e_price_throughput:,.0f} bonds/sec |")
     print(f"| YTM Solver (Vectorized) | {solve_sec:.3f} s | {solve_throughput:,.0f} bonds/sec |")
     print(f"| Total (Build + Price + Solve) | {total_sec:.3f} s | {total_throughput:,.0f} bonds/sec |")
     print(f"| Scalar Decimal (10,000 calls) | {scalar_sec:.3f} s | {scalar_throughput:,.0f} bonds/sec |")
     print(f"| Scalar Latency p50 / p95 / p99 | {p50_ms:.4f} / {p95_ms:.4f} / {p99_ms:.4f} ms | — |")
-    print(f"| Vectorized Pricing Speedup vs Scalar | — | {speedup:,.1f}x |")
+    print(f"| Speedup (a): Kernel-only Vectorized vs Scalar | — | {kernel_speedup:,.1f}x |")
+    print(f"| Speedup (b): End-to-End (Build + Price) vs Scalar | — | {e2e_speedup:,.1f}x |")
 
 
 if __name__ == "__main__":

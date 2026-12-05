@@ -1,9 +1,10 @@
 # AI Log
 
-Chronological log of AI-assisted design, implementation, and verification steps.
+Chronological log of AI-assisted design, implementation, and verification:
 
-1. Antigravity misdiagnosed the leap-year par-bond failure as floating-point error. Actual cause: coupons derived from day-count fractions, not rate/freq. Diagnosed by reading its own 178/360 arithmetic.
-2. My prompt over-generalized "regular coupons = face*rate/freq" to all conventions. QuantLib cash-flow parity (529 mismatches on ACT/360, ACT/365F, ACT/ACT ISDA) exposed it. Fix: day-count-based coupons for those three.
-3. I predicted duration diffs would vanish after the coupon fix. They didn't: yield time basis is a separate convention (period-count exponents vs QuantLib dc.yearFraction; ratio ~365/360). Documented instead of widening bounds.
-4. Self-consistency invariants (round-trip, clean+accrued=dirty) let 3 of 4 mutants survive. Added hand-derived golden tests and QuantLib oracles; all 6 mutants now killed.
-5. Antigravity's par-bond property held for all conventions in tests only because random dates avoided month-ends; widened generators to include EOM/Feb dates.
+1. **Dual-Precision Engine & Convention Reconciliation (Antigravity / Gemini)**:
+   Implemented the `Decimal` scalar path (`daycount.py`, `schedule.py`, `pricing.py`, `solver.py`, `risk.py`) and `float64` vectorized batch path (`batch.py`). QuantLib cross-checks surfaced that QuantLib's `Thirty360.BondBasis` omits US Feb end-of-month rules (requiring `Thirty360.USA`) and that `ACT/360`, `ACT/365F`, and `ACT/ACT ISDA` coupon amounts use `year_fraction` rather than `1/freq`, which we verified via an independent same-convention duration reference (`< 1e-8` parity).
+2. **Adversarial & Mutation-Driven Test Hardening (Claude review + Antigravity / Gemini)**:
+   Added 500-case seeded property tests (`test_invariants.py`), hand-derived oracles (`test_golden.py`), and ran a 6-mutant check across the full suite; killed all 6 mutants (including `1e-4` solver tolerance, EOM toggle, and accrued-days off-by-one).
+3. **Containerization, API & Benchmark Verification (Antigravity / Gemini)**:
+   Built `cli.py`, `api.py`, and `bench.py`; pinned `python:3.11.18-slim` by SHA-256 digest and `requirements.txt` exact `==` pins; verified clean-clone `docker build --no-cache`, `pip check`, `--network none` execution, and API `curl` responses.

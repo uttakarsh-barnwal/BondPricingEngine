@@ -164,10 +164,10 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     assert res.clean_price.shape == (n_bonds,)
     print(f"Priced {n_bonds:,} bonds in {elapsed:.3f} s ({n_bonds / elapsed:,.0f} bonds/sec)")
 
-    print("\n=== 6. Invariant Test Suite ===")
-    rc = pytest.main(["tests/test_invariants.py", "-q"])
+    print("\n=== 6. Full Test Suite ===")
+    rc = pytest.main(["-q", "-rs"])
     if rc != 0:
-        print(f"Invariant test suite failed with exit code {rc}", file=sys.stderr)
+        print(f"Test suite failed with exit code {rc}", file=sys.stderr)
         return int(rc)
     return 0
 
