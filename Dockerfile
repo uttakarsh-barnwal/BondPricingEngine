@@ -11,5 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY pyproject.toml .
 COPY src/ ./src/
+COPY data/ ./data/
+COPY tests/ ./tests/
 
-CMD ["python", "-m", "bondengine.cli"]
+CMD ["python", "-m", "bondengine", "demo"]

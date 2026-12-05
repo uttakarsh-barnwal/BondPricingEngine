@@ -4,7 +4,11 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-import QuantLib as ql
+
+try:
+    import QuantLib as ql
+except ImportError:  # pragma: no cover - optional dev-only dependency
+    ql = None  # type: ignore[assignment]
 
 from bondengine.daycount import (
     DayCountConvention,
@@ -15,7 +19,7 @@ from bondengine.daycount import (
 )
 
 
-def _to_ql_date(d: date) -> ql.Date:
+def _to_ql_date(d: date) -> "ql.Date":
     return ql.Date(d.day, d.month, d.year)
 
 
@@ -147,17 +151,18 @@ class TestActualConventions:
         assert yf_long == expected
 
 
+@pytest.mark.skipif(ql is None, reason="QuantLib is not installed (dev-only)")
 class TestQuantLibCrossCheck:
     """Verify exact agreement with QuantLib reference day counters."""
 
     @pytest.mark.parametrize(
-        ("conv", "ql_dc"),
+        "conv",
         [
-            (DayCountConvention.THIRTY_360_US, ql.Thirty360(ql.Thirty360.USA)),
-            (DayCountConvention.THIRTY_E_360, ql.Thirty360(ql.Thirty360.EurobondBasis)),
-            (DayCountConvention.ACT_360, ql.Actual360()),
-            (DayCountConvention.ACT_365F, ql.Actual365Fixed()),
-            (DayCountConvention.ACT_ACT_ISDA, ql.ActualActual(ql.ActualActual.ISDA)),
+            DayCountConvention.THIRTY_360_US,
+            DayCountConvention.THIRTY_E_360,
+            DayCountConvention.ACT_360,
+            DayCountConvention.ACT_365F,
+            DayCountConvention.ACT_ACT_ISDA,
         ],
     )
     @pytest.mark.parametrize(
@@ -175,10 +180,16 @@ class TestQuantLibCrossCheck:
     def test_matches_quantlib(
         self,
         conv: DayCountConvention,
-        ql_dc: ql.DayCounter,
         start: date,
         end: date,
     ) -> None:
+        ql_dc = {
+            DayCountConvention.THIRTY_360_US: ql.Thirty360(ql.Thirty360.USA),
+            DayCountConvention.THIRTY_E_360: ql.Thirty360(ql.Thirty360.EurobondBasis),
+            DayCountConvention.ACT_360: ql.Actual360(),
+            DayCountConvention.ACT_365F: ql.Actual365Fixed(),
+            DayCountConvention.ACT_ACT_ISDA: ql.ActualActual(ql.ActualActual.ISDA),
+        }[conv]
         ours = float(year_fraction(start, end, conv))
         ql_val = ql_dc.yearFraction(_to_ql_date(start), _to_ql_date(end))
         assert abs(ours - ql_val) < 1e-12

@@ -7,7 +7,6 @@ __pycache__/
 .ruff_cache/
 .venv/
 venv/
-tests/
 requirements-dev.txt
 README.md
 SUBMISSION.md
