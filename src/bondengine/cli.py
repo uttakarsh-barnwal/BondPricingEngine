@@ -121,9 +121,14 @@ def _cmd_demo(args: argparse.Namespace) -> int:
         d01 = dv01(bond, settle, demo_ytm)
         assert clean + ai == dirty
         assert abs(solved_y - demo_ytm) < Decimal("1e-10")
+        ytm_col = (
+            f"{solved_y:.6f} YTM (call schedule not priced)"
+            if bond.call_schedule
+            else f"{solved_y:.6f}"
+        )
         print(
             f"| {path.name} | {clean:.4f} | {ai:.4f} | {dirty:.4f} | "
-            f"{solved_y:.6f} | {mod_d:.4f} | {conv:.4f} | {d01:.6f} |"
+            f"{ytm_col} | {mod_d:.4f} | {conv:.4f} | {d01:.6f} |"
         )
 
     print("\n=== 4. Elasticity Curve & Revenue Optimization ===")

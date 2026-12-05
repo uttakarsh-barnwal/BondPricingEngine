@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import numpy as np
 
-from bondengine.batch import BatchCashFlowMatrix, price_batch
+from bondengine.batch import BatchCashFlowMatrix, price_batch, solve_yield_batch
 from bondengine.bond import FixedRateBond
 from bondengine.calendar import BusinessDayConvention
 from bondengine.daycount import DayCountConvention
@@ -110,52 +110,71 @@ def run_benchmark() -> None:
     """Run the 1,000,000-bond batch and 10,000-call scalar benchmark and print a Markdown table."""
     n_bonds = 1_000_000
     n_scalar = 10_000
+    chunk_size = 100_000
 
     t_gen0 = time.perf_counter()
     matrix, ytm = _generate_random_batch(n_bonds)
     gen_sec = time.perf_counter() - t_gen0
 
     # Warmup small slice
-    _ = price_batch(
-        BatchCashFlowMatrix(
-            cashflows=matrix.cashflows[:1000],
-            mask=matrix.mask[:1000],
-            w=matrix.w[:1000],
-            freq=matrix.freq[:1000],
-            accrued=matrix.accrued[:1000],
-            coupon_rate=matrix.coupon_rate[:1000],
-        ),
-        ytm[:1000],
+    warm = BatchCashFlowMatrix(
+        cashflows=matrix.cashflows[:1000],
+        mask=matrix.mask[:1000],
+        w=matrix.w[:1000],
+        freq=matrix.freq[:1000],
+        accrued=matrix.accrued[:1000],
+        coupon_rate=matrix.coupon_rate[:1000],
     )
+    warm_res = price_batch(warm, ytm[:1000])
+    _ = solve_yield_batch(warm, warm_res.clean_price)
 
     t_batch0 = time.perf_counter()
-    result = price_batch(matrix, ytm, chunk_size=100_000)
+    result = price_batch(matrix, ytm, chunk_size=chunk_size)
     batch_sec = time.perf_counter() - t_batch0
     assert result.clean_price.shape == (n_bonds,)
 
+    t_solve0 = time.perf_counter()
+    solved = np.empty(n_bonds, dtype=np.float64)
+    for start in range(0, n_bonds, chunk_size):
+        end = min(start + chunk_size, n_bonds)
+        sub_mat = BatchCashFlowMatrix(
+            cashflows=matrix.cashflows[start:end],
+            mask=matrix.mask[start:end],
+            w=matrix.w[start:end],
+            freq=matrix.freq[start:end],
+            accrued=matrix.accrued[start:end],
+            coupon_rate=matrix.coupon_rate[start:end],
+        )
+        solved[start:end] = solve_yield_batch(sub_mat, result.clean_price[start:end])
+    solve_sec = time.perf_counter() - t_solve0
+    assert np.max(np.abs(solved - ytm)) < 1e-8
+
+    total_sec = gen_sec + batch_sec + solve_sec
+    gen_throughput = n_bonds / gen_sec
     batch_throughput = n_bonds / batch_sec
+    solve_throughput = n_bonds / solve_sec
+    total_throughput = n_bonds / total_sec
+
     p50_ms, p95_ms, p99_ms, scalar_sec = _benchmark_scalar_latencies(n_calls=n_scalar)
     scalar_throughput = n_scalar / scalar_sec
     speedup = batch_throughput / scalar_throughput
 
     print("### Environment")
-    print(f"- **CPU**: {_cpu_model()} ({os.cpu_count()} logical cores)")
+    print(f"- **CPU**: {_cpu_model()}")
+    print(f"- **Logical Cores**: {os.cpu_count()}")
     print(f"- **Python**: {platform.python_version()}")
     print(f"- **NumPy**: {np.__version__}")
     print()
-    print("### Benchmark Results")
-    print("| Metric | Value |")
-    print("| --- | --- |")
-    print(f"| Batch Size | {n_bonds:,} bonds (max_periods={matrix.max_periods}) |")
-    print(f"| Batch Generation Time | {gen_sec:.3f} s |")
-    print(f"| Vectorized Batch Pricing Time | {batch_sec:.3f} s |")
-    print(f"| Vectorized Batch Throughput | {batch_throughput:,.0f} bonds/sec |")
-    print(f"| Scalar Decimal Calls | {n_scalar:,} calls ({scalar_sec:.3f} s) |")
-    print(f"| Scalar Decimal Throughput | {scalar_throughput:,.0f} bonds/sec |")
-    print(f"| Scalar Latency p50 | {p50_ms:.4f} ms |")
-    print(f"| Scalar Latency p95 | {p95_ms:.4f} ms |")
-    print(f"| Scalar Latency p99 | {p99_ms:.4f} ms |")
-    print(f"| Vectorized Speedup vs Scalar Loop | {speedup:,.1f}x |")
+    print("### Benchmark Results (1,000,000 Bonds)")
+    print("| Stage / Metric | Time / Latency | Throughput / Value |")
+    print("| --- | --- | --- |")
+    print(f"| Schedule / Matrix Build | {gen_sec:.3f} s | {gen_throughput:,.0f} bonds/sec |")
+    print(f"| Pricing Kernel (Vectorized) | {batch_sec:.3f} s | {batch_throughput:,.0f} bonds/sec |")
+    print(f"| YTM Solver (Vectorized) | {solve_sec:.3f} s | {solve_throughput:,.0f} bonds/sec |")
+    print(f"| Total (Build + Price + Solve) | {total_sec:.3f} s | {total_throughput:,.0f} bonds/sec |")
+    print(f"| Scalar Decimal (10,000 calls) | {scalar_sec:.3f} s | {scalar_throughput:,.0f} bonds/sec |")
+    print(f"| Scalar Latency p50 / p95 / p99 | {p50_ms:.4f} / {p95_ms:.4f} / {p99_ms:.4f} ms | — |")
+    print(f"| Vectorized Pricing Speedup vs Scalar | — | {speedup:,.1f}x |")
 
 
 if __name__ == "__main__":
