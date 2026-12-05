@@ -1,0 +1,9 @@
+bond_type: fixed_rate
+face_value: "1000"
+coupon_rate: "0.0375"
+frequency: annual
+day_count: 30E/360
+business_day_convention: Modified Following
+issue_date: 2023-03-31
+maturity: 2028-03-31
+redemption_amount: "1000"

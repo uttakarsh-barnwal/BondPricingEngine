@@ -1,0 +1,14 @@
+.git/
+.gitignore
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+tests/
+requirements-dev.txt
+README.md
+SUBMISSION.md
+AI_LOG.md

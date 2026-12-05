@@ -1,0 +1,11 @@
+{
+  "bond_type": "fixed_rate",
+  "face_value": "10000",
+  "coupon_rate": "0.048",
+  "frequency": "quarterly",
+  "day_count": "ACT/360",
+  "business_day_convention": "Preceding",
+  "issue_date": "2024-01-15",
+  "maturity": "2027-01-15",
+  "redemption_amount": "10000"
+}

@@ -1,0 +1,2 @@
+-r requirements.txt
+QuantLib==1.44
