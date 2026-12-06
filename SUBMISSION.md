@@ -1,39 +1,44 @@
 # Problem 1 – High-Precision Bond Pricing Engine
+**Candidate Name:** Uttakarsh Baranwal
+**Institution & Roll Identifier:** VIT Bhopal | 23BCE10333
+**GitHub Repository Link:** https://github.com/uttakarsh-barnwal/BondPricingEngine
+**Target Commit Hash:** TO_BE_FILLED
 
-- **Candidate**: Uttakarsh Baranwal
-- **Institution / Roll**: VIT Bhopal | 23BCE10333
-- **Repository**: https://github.com/uttakarsh-barnwal/BondPricingEngine
-- **Target Commit Hash**: provided in submission message (HEAD of main at submission)
+## 1. Problem Definition
+Institutional fixed-income systems require deterministic, auditable pricing and risk metrics across heterogeneous bond conventions while scaling to large portfolio batches. Standard floating-point arithmetic introduces rounding drift on accrued interest and dirty/clean invariants, whereas pure-Python arbitrary-precision loops cannot sustain high-throughput batch pricing or yield solving. This engine resolves both constraints under one reproducible, zero-network-at-runtime container.
 
-## 1. Overview
-A deterministic, zero-network-at-runtime bond pricing and risk engine in Python 3.11. It pairs an exact 50-digit-context `Decimal` scalar path with a NumPy `float64` vectorized batch engine, strict JSON/YAML term-sheet validation (`TermSheetError`), yield-curve discounting, demand-elasticity optimization, a CLI, and a FastAPI service.
+## 2. Solution Approach with usecase
+User flow: (1) parse JSON/YAML term sheet (`termsheet.py`); (2) validate invariants (`TermSheetError`); (3) generate backward coupon schedule (`schedule.py`); (4) compute price or solve YTM (`pricing.py`/`solver.py`); (5) evaluate duration/convexity/DV01 (`risk.py`); (6) optimize demand/revenue (`elasticity.py`); (7) execute vectorized `batch.py` or `api.py`.
+Trade-offs:
+- `Decimal` scalar path vs `float64` batch path: exact accounting invariants on single trades, `100x+` vectorized throughput on portfolios, verified within `1e-8`.
+- Backward schedule generation with EOM rule: matches market convention and prevents day-drift on month-ends.
+- Period-count street yield exponents vs `dc.yearFraction`: standard street compounding without `ACT/360` calendar-year distortion.
 
-## 2. Architecture & Module Map
-`termsheet.py` parses and validates JSON/YAML into immutable `FixedRateBond` or `ZeroCouponBond` models (`bond.py`). `calendar.py` (injectable holidays, Sat/Sun weekends) and `daycount.py` (`30/360 US`, `30E/360`, `ACT/360`, `ACT/365F`, `ACT/ACT ISDA`, `ACT/ACT ICMA`) drive backward `schedule.py` generation with front stubs and EOM rolling. `pricing.py`, `solver.py`, `curve.py`, and `risk.py` implement `Decimal` pricing, YTM, curves, and analytic/bump risk. `batch.py` vectorizes N-bond pricing/solving; `elasticity.py`, `cli.py`, `api.py`, and `bench.py` expose analytics and interfaces.
+## 3. User Interface Design
+CLI (`python -m bondengine`) provides `price`, `yield`, `risk`, and `demo`. FastAPI (`api.py`) exposes `GET /health` and `POST /price`, `/yield`, `/risk`, `/batch`, `/elasticity`, returning HTTP `422` on validation/solver errors. Deliberate precision split: `/price` returns `Decimal` strings; `/batch` returns `float64` JSON floats.
 
-## 3. Quick Start
-Run `make run` to build the pinned `python:3.11.18-slim` image and execute the full demo, 200k-bond benchmark, and full test suite.
+## 4. System Architecture & Technical Approach
+`pricing.py` and `risk.py` discount future cashflows using street periodic compounding with fractional first period $w = \text{days\_to\_next} / \text{days\_in\_period}$:
+- $P_{\text{dirty}} = \sum_k CF_k (1 + y/f)^{-(w+k)}$, $\text{clean} = \text{dirty} - \text{accrued}$
+- $\text{ModDur} = \frac{1}{1+y/f} \frac{\sum_k ((w+k)/f) PV_k}{P_{\text{dirty}}}$, $\text{DV01} = \text{ModDur} \cdot P_{\text{dirty}} \cdot 10^{-4}$
+`solver.py` and `solve_yield_batch` use Newton-Raphson with automatic bisection fallback in `[-0.99, 10]` (`tol=1e-12`) to prevent divergence when Newton steps exit the bracket. `curve.py` provides `ZeroCurve` (`linear` and `log_linear_df` interpolation, flat extrapolation). `elasticity.py` implements constant-elasticity demand $E = d\ln Q / d\ln P = -e$ (boundary revenue maxima for $e \ne 1$, constant at $e=1$) and a logistic-in-yield model.
 
-## 4. Core Design & Modeling
-Scalar pricing (`pricing.py`) uses `Decimal` (50-digit working precision, `1e-16` quantization) so `clean + accrued == dirty` holds exactly. Batch pricing (`batch.py`) compiles schedules into padded `(N, M)` `float64` arrays with boolean masks, matching scalar `Decimal` within `1e-8`. `solver.py` and `solve_yield_batch` use safeguarded Newton-Raphson with automatic bisection fallback in `[-0.99, 10]` (`tol=1e-12`) to guarantee convergence when Newton steps overshoot near flat/convexity extremes. `curve.py` supports `linear` and `log_linear_df` interpolation with flat extrapolation. `elasticity.py` implements `Q(P) = Q0*(P/P0)^(-e)` (boundary revenue maxima for `e<1` and `e>1`, constant at `e=1`) and a logistic-in-yield model yielding interior optima (`|E(P*)|=1`), assuming unimodal demand and static yield curves.
+## 5. Invariants, Concurrency & Edge Conditions
+Invariants verified across 500+ seeded cases each: `clean + accrued == dirty` (exact `Decimal`), price-yield round-trip `< 1e-10` (`|round_trip - clean| < 1e-9`), strict yield monotonicity, `batch == scalar` within `1e-8`, analytic vs bump DV01 `< 1e-6`, and exact par (`|clean - 100| < 1e-12`) for `30/360 US`, `30E/360`, `ACT/ACT ICMA` (while `ACT/360`, `ACT/365F`, `ACT/ACT ISDA` coupons are day-count-based). Adversarial tests cover Feb 29 maturities, month-end issues, 1-day and 100-year bonds, negative/bracket-edge yields, NaN/inf, and malformed sheets. Total: 147 tests, 6/6 mutants killed. Native QuantLib duration diffs (`1.49e-2`, `1.02e-3`, `1.10e-3`) vanish (`< 1e-8`) against an independent same-convention reference. Concurrency: stateless; no shared mutable state; `Decimal` context is local (`localcontext()`).
 
-## 5. Correctness, Parity & Testing
-Our engine uses street/period-count yield exponents `(w + k) / freq`, whereas QuantLib's `BondFunctions` uses `dc.yearFraction` as the yield time basis (the 365/360 effect). Observed max relative duration diffs vs native QuantLib are `1.49e-2` (`ACT/360`), `1.02e-3` (`ACT/365F`), and `1.10e-3` (`ACT/ACT ISDA`), while an independent same-convention reference using QuantLib's cashflows matches our `modified_duration` within `1e-8` across all 6 conventions. Exact par (`|clean - 100| < 1e-12`) holds for `30/360 US`, `30E/360`, and `ACT/ACT ICMA` (`coupon == rate/freq`), whereas `ACT/360`, `ACT/365F`, and `ACT/ACT ISDA` coupons are day-count-based. The suite has 147 tests (500-case properties, hand-derived golden oracles, adversarial dates/NaNs) and kills 6/6 injected mutants.
+## 6. Empirical Benchmarks & Performance Metrics
+Host `make bench` (`12th Gen Intel Core i5-1240P`, 16 logical cores, Python 3.11.15, NumPy 2.4.6, single-threaded, run on host not in container) on 1,000,000 bonds (`seed=20261205`, 1–5y maturity, freq `{1,2,4,12}`, coupon 1%–10%, yield -1%–12%, `w` in `[0.05, 1.0)`):
+- Matrix build: `1.071 s` (`933,527 bonds/s`); Vectorized kernel: `0.857 s` (`1,166,827 bonds/s`)
+- End-to-end (build + kernel): `1.928 s` (`518,610 bonds/s`)
+- Vectorized solver: `6.564 s` (`152,336 bonds/s`); Total: `8.493 s`
+- Scalar `Decimal` (10,000 calls): `0.860 s` (`11,627 bonds/s`; p50/p95/p99 `0.0784/0.1314/0.1382 ms`)
+- Speedups: `100.4x` kernel vs scalar; `44.6x` end-to-end vs scalar.
 
-## 6. Performance Benchmark
-Host benchmark (`12th Gen Intel Core i5-1240P`, 16 logical cores, Python 3.11.15, NumPy 2.4.6, single-threaded, run on host not in container) on 1,000,000 seeded bonds (`seed=20261205`, 1–5y maturity, freq `{1,2,4,12}`, coupon 1%–10%, yield -1%–12%):
-- Matrix build: `1.071 s` (`933,527 bonds/s`)
-- Vectorized pricing kernel: `0.857 s` (`1,166,827 bonds/s`)
-- End-to-end price (build + kernel): `1.928 s` (`518,610 bonds/s`)
-- Vectorized YTM solver: `6.564 s` (`152,336 bonds/s`); Total: `8.493 s`
-- Scalar `Decimal` (10,000 calls): `0.860 s` (`11,627 bonds/s`; p50/p95/p99 `0.0784 / 0.1314 / 0.1382 ms`)
-- Speedups: `100.4x` (kernel-only), `44.6x` (end-to-end price)
+## 7. Trade-Off Analysis & Scalability Limits
+Call schedules are parsed (`CallScheduleEntry`) but not priced (YTM only; `demo` labels `YTM (call schedule not priced)`, whereas `api.py` does not). At 10M bonds (10x scale), three bottlenecks emerge: (1) vectorized solver takes ~77% of runtime (~66 s at 10M) keeping converged rows active; (2) `O(N * max_periods)` matrix memory; (3) Python-level schedule generation. Remediation: active-set row compaction in `solve_yield_batch`, Numba/Rust kernel, chunked streaming, and multiprocessing across portfolio shards.
 
-## 7. Known Limitations & 10x Scaling Plan
-Call schedules are parsed and validated (`CallScheduleEntry`) but not yet priced (demo labels callable bonds `YTM (call schedule not priced)`). At 10M bonds (10x scale), three bottlenecks dominate: (1) vectorized YTM solver accounts for ~77% of runtime (~66s at 10M) because all `N` rows stay active until the slowest bond converges; (2) `O(N * max_periods)` matrix memory (~4.8 GB at 10M x 60); (3) Python-level schedule generation for heterogeneous term sheets. Remediation: active-set row compaction in the solver, a fused Numba/Rust kernel, chunked streaming, and multiprocessing across portfolio shards.
-
-## 8. AI Usage Log
-Tools used: Antigravity/Gemini for implementation and verification; Claude for architectural and test review. Key entries:
-1. **Convention Reconciliation**: QuantLib cross-checks caught that `Thirty360.BondBasis` omits US Feb EOM rules (`Thirty360.USA`) and clarified `ACT/360`/`ACT/365F` coupon vs yield bases.
-2. **Mutation-Driven Hardening**: A 6-mutant harness against the full suite verified that every seeded bug (`1e-4` solver tolerance, EOM toggle, accrued off-by-one, denominator swap) is killed by `test_golden.py`, `test_invariants.py`, and `test_daycount.py`.
-3. **Container & API Verification**: Pinned `python:3.11.18-slim` by SHA-256 digest and verified `--network none` execution, `pip check`, and FastAPI `200`/`422` responses.
+## 8. AI Assistance Audit Log
+Tools: Antigravity (Gemini) for implementation; Claude for architecture/review.
+1. **Leap-year par-bond misdiagnosis**: Antigravity attributed a leap-year par-bond failure to "floating-point precision divergence"; its own `178/360` coupon arithmetic showed day-count-derived coupons caused the deviation; fixed by scoping exact par to `30/360 US`, `30E/360`, `ACT/ACT ICMA`.
+2. **Mutant-surviving invariants**: Initial invariant tests passed while 3/4 mutants survived (`30/360` EOM swap, accrued off-by-one, Newton `1e-4` tol) due to self-consistency checks and `1e-4`-grid yields; fixed with hand-derived golden tests, QuantLib oracles, and continuous uniform yields.
+3. **Over-generalized coupon rule**: A prompt over-generalized `coupon = rate/freq` to all conventions; QuantLib cashflow parity (529 mismatches on `ACT/360`, `ACT/365F`, `ACT/ACT ISDA`) exposed it; fixed with day-count coupons for those conventions.
