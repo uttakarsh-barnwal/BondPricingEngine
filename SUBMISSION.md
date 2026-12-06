@@ -2,7 +2,7 @@
 **Candidate Name:** Uttakarsh Baranwal
 **Institution & Roll Identifier:** VIT Bhopal | 23BCE10333
 **GitHub Repository Link:** https://github.com/uttakarsh-barnwal/BondPricingEngine
-**Target Commit Hash:** TO_BE_FILLED
+**Target Commit Hash:** 2bdee30a61e49992d9ce495e0feb470ebb1775fd
 
 ## 1. Problem Definition
 Institutional fixed-income systems require deterministic, auditable pricing and risk metrics across heterogeneous bond conventions while scaling to large portfolio batches. Standard floating-point arithmetic introduces rounding drift on accrued interest and dirty/clean invariants, whereas pure-Python arbitrary-precision loops cannot sustain high-throughput batch pricing or yield solving. This engine resolves both constraints under one reproducible, zero-network-at-runtime container.
